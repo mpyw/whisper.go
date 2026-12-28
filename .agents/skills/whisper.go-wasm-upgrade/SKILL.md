@@ -21,6 +21,8 @@ whisper.go-wasm's branches hold no generated code. Only its release tags carry `
 
 ## After a release
 
+The `nightly` workflow does this by itself while every test passes. An `ABIVersion` change always needs it done by hand.
+
 ```sh
 go get github.com/mpyw/whisper.go-wasm@vX.Y.Z
 go mod tidy

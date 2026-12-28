@@ -14,6 +14,7 @@ Speech-to-text for Go, running whisper.cpp from whisper.go-wasm with no cgo. See
 - In the vector code, keep accumulators in named variables, not arrays: the compiler sends an array of vectors through the stack. Load through array pointers, sliced once for several loads, so that each load has no bounds check.
 - Test the vector code on both architectures. An amd64 test binary runs under Docker's `--platform linux/amd64` on an arm64 Mac.
 - Release with the `Tag and Release` workflow: `gh workflow run tag_and_release.yml -f version=vX.Y.Z`. It tags main's head only once its tests passed, and never reuses a tag: Go caches a version forever.
+- The `nightly` workflow follows whisper.go-wasm: it requires a new release, tests that commit, moves main to it and starts `Tag and Release`. A red run means main did not move: fix it on main with the `whisper.go-wasm-upgrade` skill, and the next night releases it.
 
 ## Skills
 

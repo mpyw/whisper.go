@@ -1,0 +1,90 @@
+# Follows whisper.go-wasm. When it has a new release, this requires it in a
+# commit of its own, runs the test workflow on that commit, and only then
+# moves main to it and starts the Tag and Release workflow.
+#
+# On a failure main stays as it is. The run is red on main's head, and stays
+# red every night until someone pushes a fix, which the next run releases.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 20 * * *" # 05:17 in Japan, 3 hours after whisper.go-wasm's
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Holds the commit while it is tested. The last step deletes it.
+      BRANCH: nightly-candidate
+    defaults:
+      run:
+        shell: bash # with pipefail, so that a failed plan fails the run
+    steps:
+      # GitHub turns a schedule off after 60 days without a commit.
+      - name: Keep the schedule on
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/enable"
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - id: plan
+        run: scripts/nightly-plan.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Require the new whisper.go-wasm
+        if: steps.plan.outputs.bump == 'true'
+        env:
+          WASM: ${{ steps.plan.outputs.wasm }}
+        run: |
+          go get "github.com/mpyw/whisper.go-wasm@$WASM"
+          go mod tidy
+          # Each example is its own module.
+          for d in example/*/; do (cd "$d" && go mod tidy); done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "chore: update whisper.go-wasm to $WASM"
+          git show --stat
+
+      # tag.yml releases only a commit that test.yml passed, so the tests run
+      # on the very commit that main moves to.
+      - name: Test the commit
+        if: steps.plan.outputs.version != ''
+        run: |
+          sha="$(git rev-parse HEAD)"
+          git push -f origin "HEAD:refs/heads/$BRANCH"
+          gh workflow run test.yml --ref "$BRANCH"
+          for _ in $(seq 30); do
+            sleep 10
+            run="$(gh run list -w test.yml -b "$BRANCH" -c "$sha" -e workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId')"
+            [ -z "$run" ] || break
+          done
+          [ -n "$run" ] || { echo "the test workflow did not start" >&2; exit 1; }
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+          gh run watch "$run" --exit-status --interval 60 > /dev/null
+
+      # If main moved meanwhile, the push fails and the next night retries.
+      - name: Move main to the commit and start the release
+        if: steps.plan.outputs.version != ''
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          git push origin HEAD:refs/heads/main
+          gh workflow run tag_and_release.yml --ref main -f version="$VERSION"
+
+      - name: Delete the test branch
+        if: always() && steps.plan.outputs.version != ''
+        run: git push origin --delete "$BRANCH"
