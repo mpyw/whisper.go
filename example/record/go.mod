@@ -5,7 +5,7 @@ go 1.27.0
 require github.com/mpyw/whisper.go v0.0.0
 
 require (
-	github.com/mpyw/whisper.go-wasm v0.1.1 // indirect
+	github.com/mpyw/whisper.go-wasm v0.1.2 // indirect
 	golang.org/x/sys v0.49.0 // indirect
 )
 
